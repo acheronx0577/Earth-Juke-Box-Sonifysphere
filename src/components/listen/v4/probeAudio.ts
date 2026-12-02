@@ -39,6 +39,17 @@ let playing = false;
 let generation = 0;
 let voiceRevision = 0;
 const retiring = new Set<AudioRig>();
+let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
+const REBUILD_SETTLE_MS = 300;
+
+/** Rapid source or layer switches settle into one voice build. Every build renders a reverb impulse response in its own OfflineAudioContext. */
+function scheduleRebuild() {
+  if (rebuildTimer) clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(() => {
+    rebuildTimer = null;
+    if (playing && latest) void rebuild(latest);
+  }, REBUILD_SETTLE_MS);
+}
 
 function activeFrequency(params: HearingParams): number | null {
   return frequencyForValue(params.value, params.variation, params.pitchMode);
@@ -163,6 +174,8 @@ export function stopProbeAudio(): void {
   generation += 1;
   voiceRevision += 1;
   playing = false;
+  if (rebuildTimer) clearTimeout(rebuildTimer);
+  rebuildTimer = null;
   rig?.dispose();
   rig = null;
   for (const previous of retiring) previous.dispose();
@@ -202,7 +215,7 @@ export function updateProbeAudio(params: HearingParams): void {
   const tone = toneModule();
   if (rig && tone) applyRigParams(tone, rig, params);
   publish(params);
-  if (previous && !sameVoiceConfig(previous, params)) void rebuild(params);
+  if (previous && !sameVoiceConfig(previous, params)) scheduleRebuild();
 }
 
 async function rebuild(params: HearingParams) {
